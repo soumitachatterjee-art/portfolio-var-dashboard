@@ -319,7 +319,6 @@ The obsolete workbook-based debug writers and one-off schema/Sheet1 probes were 
 | --- | --- |
 | `verify_refinitiv_history.py` | Read-only verification of provider-history runs and cleaning provenance |
 | `verify_var_writers.py`, `verify_lgbgg075_sheet.py` | Read back published values and check calculations |
-| `compare_eon3_csv.py` | Compare an external EON3c1–c24 CSV against the ESTR run used by VaR; writes dated difference reports without changing MySQL |
 | `calc_lgbgg210.py` | One-time refresh of the database-based FF report and its worked example |
 | `var_config.py`, `var_config.example.json` | Shared reporting configuration and a credential-free setup example |
 | `index.html`, `login.html` | Dashboard and email-login frontend |

@@ -57,6 +57,7 @@ outputs/
 cross_product_var.local.json
 *.local.json
 reports/
+compare_eon3_csv.py
 
 # Maintainable provider checks and read-only verification tools.
 !check_estr_ric_access.py
