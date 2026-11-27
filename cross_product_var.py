@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from clean_sofr3_by_expiry import ContractMap
-from generate_sofr_contract_map import add_months, contract_dates
+from contract_reference import add_months, contract_dates
 from import_sofr3_missing import save_json
 from var_config import DB_HOST, DB_USER, DB_PASS, DB_NAME
 

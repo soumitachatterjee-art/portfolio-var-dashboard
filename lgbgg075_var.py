@@ -13,7 +13,7 @@ import numpy as np
 
 import var_config as v
 from cross_product_var import attach_reference_prices, calibration, now_ist
-from generate_estr_contract_map import calendar, map_day, validate_references
+from contract_reference import calendar, map_day, validate_references
 from refresh_refinitiv_history import digest, SELECT_COLUMNS
 
 ROOT = Path(__file__).resolve().parent
@@ -88,7 +88,7 @@ def current_mapping(today, maxima):
         # SONIA contract month names the start of the accrual quarter.
         month = expiry.replace(day=1)
         if group == 'SONIA':
-            from generate_estr_contract_map import shift_month
+            from contract_reference import shift_month
             month = shift_month(month, -3)
         series = month.strftime('%b%y').upper()
         if row['CONTR_MNTH'] != month.strftime('%b').upper() + str(month.year)[-1] or expiry < today:

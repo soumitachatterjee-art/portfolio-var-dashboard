@@ -90,14 +90,18 @@ class CrossProductVarTests(unittest.TestCase):
 
 class CurrentReferenceTests(unittest.TestCase):
     def reference_rows(self):
-        from generate_sofr_contract_map import add_months, chain, contract_dates
+        from contract_reference import add_months, contract_dates
         today = date(2026, 11, 16)
         rows = []
         for slot in range(1,36):
             y,m = add_months(2026,11,slot-1)
             rows.append({'Instrument':f'FFc{slot}', 'CONTR_MNTH':date(y,m,1).strftime('%b').upper()+str(y)[-1],
                          'EXPIR_DATE':date(y,m,28).isoformat()})
-        contracts = sorted({(y,m) for y,m,_,_ in chain(today)} | {(2027,5)})[:45]
+        # Independent fixture: current quarterly months plus seven serials,
+        # including the added MAY27 reference that this test exercises.
+        quarters={add_months(2026,9,3*i) for i in range(39)}
+        serials={(2026,8),(2026,10),(2026,11),(2027,1),(2027,2),(2027,4),(2027,5)}
+        contracts=sorted(quarters | serials)[:45]
         for slot,(y,m) in enumerate(contracts,1):
             rows.append({'Instrument':f'SRAc{slot}', 'CONTR_MNTH':date(y,m,1).strftime('%b').upper()+str(y)[-1],
                          'EXPIR_DATE':contract_dates(y,m)[1].isoformat()})

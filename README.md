@@ -43,7 +43,6 @@ Live reports use provider contract-month/expiry references for current slots and
 | `var_live_daemon.py`, `cross_product_var.py` | Provider current reference and stored historical expiry | Price-scaled log exposure; FF point value 4167, SOFR3 2500 |
 | `var_per_account.py` | Legacy sorted nonzero source series | Fixed `41.67` |
 | `app.py` | All product series in the table, including zero-position rows | `MAX(point_value)` per series; `4167.0` fallback where a series has no position data |
-| `calc_lgbgg210.py` | Delegates to the current FF live report for a one-time refresh | Same database/log-return calculation as `var_live_daemon.py` |
 
 These paths are not numerically interchangeable. The fixed multipliers differ by a factor of 100; confirm workbook volatility units and database point values before comparing results.
 
@@ -219,13 +218,11 @@ The FF-only calibration takes the latest 252 complete FF observations; the joint
 
 `refresh_refinitiv_history.py` rebuilds history directly from LSEG, without copying any previously filled prices from `daily_closes`. It reads that table only to discover product names, RIC prefixes and highest slots, applies `product_contract_caps.py`, and includes ICE ESTR (`EON3c`) and MPC-dated SONIA (`MPCSDc`) as separately configured products. The default history starts on 1 January 2020 and ends yesterday in India time. Missing subscriptions remain visible as access errors; a table is never described as complete merely because its fetch finished.
 
-ESTR dated-contract mapping (26 November 2026): `fetch_estr_mapping_reference.py` caches LSEG `CRT_MNTH` and `EXPIR_DATE` for the 73 accessible physical RICs; `generate_estr_contract_map.py` reconstructs daily `EON3cN` identities from exchange listing/expiry rules. Run the fetch with the existing provider environment, then `python generate_estr_contract_map.py`. Outputs are under `reports/historical/estr_mapping/`: `daily_mapping.csv`, `mapping_intervals.csv`, `current_mapping.csv`, `contract_calendar.csv`, `mapping.json`, and `validation.json`. The generator uses no prices: missing observations or reference RICs cannot compress slot numbering. No slots are generated before the 27 March 2023 launch. It includes the last trading day and rolls the next day.
+ESTR uses the saved, verified `estr_*` database run containing settlements from **17 May 2023 onward**. Its raw prices, mapping/reference snapshots, provenance and verification reports remain local under `reports/historical/estr_cleaning/` and `reports/historical/estr_mapping/`. The one-time ESTR fetch/cleaning and historical mapping-generator commands have been removed. This checkout does not recreate those runs from scratch.
 
-The reconstruction checks all 73 final provider expiries and the 31 current contracts against the saved ICE calendar in `references/ice_estr_expiries_20261126.csv`. Six early serial RICs have changing historical expiry metadata; all original values are retained and their final expiries match the rule. Historical listing timing and ESTR-specific daily roll timing remain assumptions: current listing dates validate the calendar rules, while the inclusive-expiry roll convention was spot-checked on SONIA. This is not a directly verified vendor generic export. These scripts produce identity mappings only; they do not fetch/clean prices, modify MySQL, or change live VaR writers. Validation: `python -m unittest test_estr_contract_map.py`.
+`contract_reference.py` retains only the contract-date rules needed by the live writers: SOFR month/holiday-adjusted settlement dates and current ESTR dated-contract/slot validation. It does not fetch prices, generate historical report files or write to MySQL. ESTR uses the selected convention of retaining the expiring contract through its last trading day and rolling the next day. The supplied generic CSV rolls one day earlier; underlying overlapping prices agree after accounting for that slot shift. Mapping reconstruction is not a vendor-certified generic export. Tests: `python -m unittest discover -s tests`.
 
-`clean_estr_history.py --apply` fetches unadjusted `SETTLE` prices for the dated ESTR contracts and applies that mapping from **17 May 2023 onward**, leaving the earlier period excluded. Settlement is used uniformly, including contracts without trade prices. It reuses `clean_spread_prices.build_plan` unchanged: actual prices on both neighbouring slots, medians of up to 20 earlier same-physical-contract spreads (at least 10 per side, at most 60 days old), at least 20 prior masked checks, and agreement/accuracy gates. Estimates never become new observations. Raw prices, mapping/reference snapshots, source hashes, planned records, remaining gaps and a summary are saved under `reports/historical/estr_cleaning/`. Apply writes a separate `estr_*` run to `generic_contract_data.daily_closes_refinitiv` and its run/product metadata tables, with transactional price readback verification. It does not change the pinned history run or live VaR. Preview without `--apply`; integration tests: `python -m unittest tests.test_estr_cleaning`.
-
-LGBGG075 now has a separate three-product calculation in `lgbgg075_var.py`, included by the joint writer when the account is requested and `lgbgg075_var.local.json` exists (copy the example to pin the ESTR run). It reads current `open_position` futures for EURIBOR, SONIA and ESTR, validates their 2500 local-currency price-point values, and divides local dollar sensitivities by the current `units_per_usd` EUR/GBP rates. FX rates are fixed for the calculation; FX-rate risk is excluded. EURIBOR/SONIA use the existing verified base run; ESTR uses its independently verified `estr_*` run. All three products use history from 17 May 2023 onward and the latest 252 complete aligned returns, with the existing 60-observation minimum. Historical factors follow rolling generic slots, pairing the same physical expiry across each daily return (including slot changes), rather than requiring each currently held expiry to exist throughout the historical sample. No additional filling occurs during VaR calculation.
+LGBGG075 now has a separate three-product calculation in `lgbgg075_var.py`, included by the joint writer when the account is requested and `lgbgg075_var.local.json` exists (set `estr_history_run_id` to the locally verified ESTR run ID). It reads current `open_position` futures for EURIBOR, SONIA and ESTR, validates their 2500 local-currency price-point values, and divides local dollar sensitivities by the current `units_per_usd` EUR/GBP rates. FX rates are fixed for the calculation; FX-rate risk is excluded. EURIBOR/SONIA use the existing verified base run; ESTR uses its independently verified `estr_*` run. All three products use history from 17 May 2023 onward and the latest 252 complete aligned returns, with the existing 60-observation minimum. Historical factors follow rolling generic slots, pairing the same physical expiry across each daily return (including slot changes), rather than requiring each currently held expiry to exist throughout the historical sample. No additional filling occurs during VaR calculation.
 
 The existing Google spreadsheet's Accounts row includes LGBGG075 combined USD VaR, plus EURIBOR, SONIA and ESTR standalone columns. `LGBGG075 Calculation` contains native formulas for price-scaled USD exposures, portfolio and product variance, VaR, log-return covariance and product correlations. Formula results and the Accounts row are read back and checked against the Python calculation after publishing. The other four account rows and the original worked-example/matrix tabs retain their FF/SOFR scope; Summary labels that subtotal separately. Their VaRs are not presented as full multi-product account risks. Tests: `python -m unittest tests.test_lgbgg075_var`.
 
@@ -265,51 +262,11 @@ Database tables `daily_close_imputations` and `daily_close_cleaning_runs` retain
 
 Forward-fill follows the identical provider-reported expiry across generic slot changes. Spread medians also follow the same dated pair, using only earlier observations. The 48-case demonstration tests C2/C5, eight dates per product/slot, including twelve different-source-slot cases. Selection is stratified by roll behaviour and spread chronologically, not chosen by error. This small single-gap demonstration does not validate production cleaning or long missing runs. The workbook shows actual prices, both estimates and errors, dated identities, source dates/slots, and spread inputs. Earlier same-slot and FF/SOFR comparison workbooks have been removed. No MySQL prices are changed.
 
-## SOFR historical-data preparation
+## Historical preparation utilities
 
-Historical daily prices are stored separately in local MySQL at `generic_contract_data.daily_closes`. Its connection settings are read from ignored `historical_db.local.json` (`host`, `port`, `database`, `user`, `password`). This is separate from the live positions database.
+`reconcile_sofr3.py`, `import_sofr3_missing.py` and `refresh_sofr_provider_reference.py` remain available for source reconciliation and reference investigation. `clean_sofr3_by_expiry.py` and `clean_historical_closes.py` retain their older same-expiry cleaning functions; these are not the active spread-cleaning pipeline.
 
-- `audit_historical_closes.py` audits product/series/date occurrences without changing MySQL. Add `--daily-max-slots --output reports/historical/max_slot_coverage` for a detailed product/date report using C1 through the highest `generic_number` ever observed for each product. Outputs under `daily_max_slots/` include a combined CSV, one CSV per product, product maxima and occurrence counts, separate whole-product-absent date flags, and a ZIP bundle. Every observed product date is included, even when no contracts are missing. Missing rows and null closes are distinguished; zero/negative closes remain present. This requested maximum-slot rule includes never-observed internal slots and applies the same maximum to all dates, without expiry or listing adjustments.
-- `reconcile_sofr3.py` compares saved prices from `Documents/numbers.xlsx`, tab `SOFR3`, with `FUT-9C-CM`.
-- `import_sofr3_missing.py` previews missing observations; `--apply` inserts only missing rows. Existing MySQL prices take precedence over conflicting workbook prices. Identical repeated Excel columns are deduplicated.
-- `audit_sofr_position_overlap.py` counts aligned actual-data observations for current SOFR holdings, excluding active synthetic fills. Its default held-expiry mapping is provisional; `--mapping` can supply a verified current expiry-to-slot mapping.
-- `refresh_sofr_provider_reference.py` refreshes provider metadata and caches historical dated-price checks using a logged-in LSEG Workspace session. Its app key is stored in ignored `provider.local.json` (see `provider.example.json`); the optional SDK dependency is in `requirements-provider.txt`.
-- `generate_sofr_contract_map.py` automatically reconstructs daily contract identities using historical CME listing regimes, expiry rules, holiday handling, and provider roll-date spot checks. It generates the ignored mapping JSON; monthly intervals do not need manual maintenance.
-- `clean_sofr3_by_expiry.py` previews forward-fill using historical actual-contract identities; `--apply` writes the plan. `forward_fill_sofr3.py` delegates to this implementation. The earlier generic-slot-only fill method is retired.
-
-Filling is allowed only when the target date and source observation map to the **same actual dated contract**. A source can be in another generic slot if that actual contract moved along the curve. Forward-fill uses an earlier actual price; explicit backfill uses a later actual price. Unknown mappings and expired contracts are left unfilled. Generated values never become source observations for subsequent fills.
-
-Generated mappings include their reference sources, assumptions, validation results, and historical intervals. Rule reconstruction has been checked against current provider metadata and sampled historical prices; it is not an exhaustive historical reference export. Seven-day windows on either side of the 2022/2023 serial-listing changes are excluded because provider transition timing can differ from official listing dates. Never-listed slots and the gap between last trading day and provider rollover are also left unmapped.
-
-An independently supplied mapping can alternatively use this JSON structure. Current held expiry labels alone do not establish historical generic identities.
-
-```json
-{
-  "product": "FUT-9C-CM",
-  "source": "Reference export or documented mapping source",
-  "intervals": [
-    {
-      "generic_ric": "SRAc1",
-      "start_date": "YYYY-MM-DD",
-      "end_date": "YYYY-MM-DD",
-      "contract_id": "Unique actual dated contract identifier",
-      "expiry_date": "YYYY-MM-DD"
-    }
-  ]
-}
-```
-
-To regenerate the mapping automatically and preview cleaning:
-
-```powershell
-python refresh_sofr_provider_reference.py
-python generate_sofr_contract_map.py
-python clean_sofr3_by_expiry.py --mapping historical_contract_map.local.json
-```
-
-Add `--apply` to the cleaner command to write its preview. Existing actual prices remain unchanged. Every run saves the mapping used, a pre-change snapshot, fill direction, and provenance linking filled prices to their actual source. It can carry a price across a change in generic slot when the dated contract identity agrees. It never uses synthetic rows as new actual observations or guesses unknown identities. To explicitly backfill remaining mapped gaps, use `python clean_sofr3_by_expiry.py --mapping historical_contract_map.local.json --direction backward --apply`. Such fills use future observations and are recorded separately as `back_fill_*.json`.
-
-As of 2026-11-11, the 21,672 additional actual SOFR observations have been imported. The 4,553 earlier slot-only synthetic inserts were retracted. The reconstructed same-contract method then added 5,508 forward fills while preserving all 60,404 actual observations. Of these fills, 2,430 drew the same physical contract's earlier price from a different rolling slot. At the user's request, another 5,900 gaps were backfilled using the next actual observation of the same dated contract. The table now contains 71,812 SOFR rows. The remaining 3,252 gaps have unknown or inapplicable target identities and remain unfilled. The 916 existing actual prices outside mapped intervals remain preserved but are not used as fill sources. Reports, provider checks, source-cell provenance, mapping snapshots, and retraction records are under ignored `reports/historical/sofr3/`.
+The separate FF example launcher, SOFR forward-fill wrapper, ESTR one-time fetch/cleaner, historical mapping generators, adjacent-pair report and old SOFR overlap audit have been retired. Existing MySQL prices and local provenance reports are preserved. Tests for the current mapping/date rules, spread cleaning, history loader, refresh pipeline and VaR calculations remain under `tests/`.
 
 ## Diagnostics and supporting files
 
@@ -321,7 +278,6 @@ The obsolete workbook-based debug writers and one-off schema/Sheet1 probes were 
 | --- | --- |
 | `verify_refinitiv_history.py` | Read-only verification of provider-history runs and cleaning provenance |
 | `verify_var_writers.py`, `verify_lgbgg075_sheet.py` | Read back published values and check calculations |
-| `calc_lgbgg210.py` | One-time refresh of the database-based FF report and its worked example |
 | `var_config.py`, `var_config.example.json` | Shared reporting configuration and a credential-free setup example |
 | `manifest.json`, `sw.js` | PWA metadata and static caching |
 | `positions_current.sql` | Local database dump; runtime paths query MySQL rather than loading this file |

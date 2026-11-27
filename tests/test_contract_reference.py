@@ -1,6 +1,6 @@
 import unittest
 from datetime import date
-from generate_estr_contract_map import LAUNCH, calendar, contract_dates, map_day
+from contract_reference import LAUNCH, calendar, estr_contract_dates as contract_dates, map_day
 
 
 class EstrMappingTests(unittest.TestCase):
@@ -31,6 +31,18 @@ class EstrMappingTests(unittest.TestCase):
         contracts = calendar(date(2026, 11, 18))
         self.assertNotIn('2027-05', [r['contract_month'] for r in map_day(date(2026, 11, 17), contracts, {})])
         self.assertIn('2027-05', [r['contract_month'] for r in map_day(date(2026, 11, 18), contracts, {})])
+
+
+class SofrDateTests(unittest.TestCase):
+    def test_holiday_separates_last_trade_and_settlement(self):
+        from contract_reference import contract_dates as sofr_dates
+        self.assertEqual(sofr_dates(2024,3),(date(2024,6,18),date(2024,6,20)))
+        self.assertEqual(sofr_dates(2030,3),(date(2030,6,18),date(2030,6,20)))
+
+    def test_normal_expiry_and_month_shift(self):
+        from contract_reference import contract_dates as sofr_dates, add_months
+        self.assertEqual(sofr_dates(2026,6),(date(2026,9,15),date(2026,9,16)))
+        self.assertEqual(add_months(2026,11,3),(2027,2))
 
 
 if __name__ == '__main__':
