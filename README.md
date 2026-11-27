@@ -174,9 +174,9 @@ These checks establish consistency with implemented rules and sources. They do n
 
 `app.py`, `var_per_account.py`, the correlation workbook, PWA assets and Railway files are legacy material, not the current frontend. Do not use the old workbook-based exporter to refresh the live Sheets.
 
-The older same-expiry cleaners, Excel import/reconciliation helpers, SQL inspection tools and provider-access checks remain for historical investigation. `evaluate_spread_fill.py` contains `ProviderExpiryMap`, which production cleaning imports. `selected_accounts_var.py` is an earlier snapshot prototype, not the current selected-account engine.
+The older same-expiry cleaners, Excel import/reconciliation helpers, SQL inspection tools and provider-access checks remain for historical investigation. `contract_reference.py` contains the shared `ProviderExpiryMap` used by production cleaning. The old comparison experiment has been removed; the remaining SOFR Excel importer owns its workbook-reading and reconciliation helpers. `selected_accounts_var.py` is an earlier snapshot prototype, not the current selected-account engine.
 
-`contract_reference.py` retains only the live SOFR date rules and current ESTR mapping/validation. ESTR keeps the expiring contract through its last trading day and rolls next day. The supplied generic CSV rolls one day earlier; all 21,645 overlapping prices matched after accounting for that shift. Our reconstructed mapping is not a certified vendor generic export.
+`contract_reference.py` retains the live SOFR date rules, current ESTR mapping/validation and provider expiry parser. ESTR keeps the expiring contract through its last trading day and rolls next day. The supplied generic CSV rolls one day earlier; all 21,645 overlapping prices matched after accounting for that shift. Our reconstructed mapping is not a certified vendor generic export.
 
 The retired fetch/cleaning/generator tools and obsolete audits/tests are no longer in the checkout. Existing MySQL runs, raw prices, backups and local reports were preserved.
 

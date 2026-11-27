@@ -1,4 +1,4 @@
-"""Shared contract-date rules required by the live VaR writers.
+"""Shared contract-date rules and provider expiry metadata.
 
 No CLI, price fetching, cleaning or database writes. ESTR retains the selected
 inclusive-last-trading-day convention; provider generic roll timing may differ.
@@ -104,3 +104,35 @@ def validate_references(payload):
         by_month[item['contract_month']] = item
     return by_month
 
+
+
+class ProviderExpiryMap:
+    """Exact-date historical expiry metadata; never infer missing identities."""
+    def __init__(self,data,prefix):
+        from datetime import date
+        self.identities={};self.provider_prices={}
+        if any(not isinstance(c,(list,tuple)) or len(c)!=2 for c in data['columns']):
+            self.unavailable_reason='Provider response has no explicitly identified historical expiry fields'
+            return
+        columns=[tuple(c) for c in data['columns']]
+        indices={c:i for i,c in enumerate(columns)}
+        rics=sorted({ric for ric,field in columns if field=='EXPIR_DATE'
+                     and ric.startswith(prefix) and ric[len(prefix):].isdigit()},
+                    key=lambda ric:int(ric[len(prefix):]))
+        for stamp,values in zip(data['index'],data['data']):
+            day=date.fromisoformat(stamp[:10])
+            for ric in rics:
+                value=values[indices[ric,'EXPIR_DATE']]
+                if value is None:continue
+                text=str(int(value)) if isinstance(value,(float,int)) else str(value)
+                try:
+                    expiry=date.fromisoformat(text[:10]) if '-' in text else datetime.strptime(text,'%Y%m%d').date()
+                except ValueError:continue
+                if expiry<day:continue
+                self.identities[day,ric]=(f'LSEG:{prefix[:-1]}:{expiry.isoformat()}',expiry)
+                if (ric,'TRDPRC_1') in indices:
+                    price=values[indices[ric,'TRDPRC_1']]
+                    if price is not None:self.provider_prices[day,ric]=float(price)
+
+    def lookup(self,day,ric):
+        return self.identities.get((day,ric))

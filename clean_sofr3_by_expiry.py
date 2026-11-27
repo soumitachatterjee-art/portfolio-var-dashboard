@@ -17,8 +17,7 @@ import re
 
 import mysql.connector
 
-from import_sofr3_missing import COLUMNS, row_key, save_json, serialized_row
-from reconcile_sofr3 import PRODUCT
+from import_sofr3_missing import COLUMNS, PRODUCT, row_key, save_json, serialized_row
 
 
 def restored_row(item):

@@ -96,7 +96,7 @@ class SpreadCleaningTests(unittest.TestCase):
             changed=[(r[0],code,*r[2:]) for r in rows]
             with self.assertRaises(ValueError):self.plan(changed)
     def test_price_only_provider_response_cannot_supply_expiry_identity(self):
-        from evaluate_spread_fill import ProviderExpiryMap
+        from contract_reference import ProviderExpiryMap
         rows,_,_=self.setup_data()
         mapping=ProviderExpiryMap({'columns':['Tc1','Tc2','Tc3'],
             'index':['2026-01-05T00:00:00'],'data':[[94.5,95.,95.5]]},'Tc')

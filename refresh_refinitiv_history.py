@@ -13,7 +13,7 @@ import csv,gzip,hashlib,json,logging,math,re,time,warnings
 from pathlib import Path
 
 from clean_spread_prices import build_plan,write_json
-from evaluate_spread_fill import ProviderExpiryMap
+from contract_reference import ProviderExpiryMap
 from product_contract_caps import CONTRACT_CAPS,expected_max_slot
 
 ROOT=Path(__file__).resolve().parent

@@ -6,17 +6,143 @@ snapshot, and verify every old and new row. No forward-fill is performed.
 
 import argparse
 from collections import Counter
-from datetime import datetime, timezone
-from decimal import Decimal
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 
 import mysql.connector
 
-from reconcile_sofr3 import PRODUCT, load_observations, reconcile
+import hashlib
+from io import BytesIO
+import re
+import openpyxl
+from openpyxl.utils import get_column_letter
+
+PRODUCT = "FUT-9C-CM"
+PRECISION = Decimal("0.00000001")
 
 
 COLUMNS = "trade_date, ctr_code, product_name, generic_ric, generic_number, close_value"
+
+
+def load_observations(path):
+    content = path.read_bytes()
+    workbook = openpyxl.load_workbook(BytesIO(content), read_only=True, data_only=True)
+    try:
+        sheet = workbook["SOFR3"]
+        rows = list(sheet.values)
+        headers, fields = rows[1:3]
+        observations = {}
+        duplicate_count = 0
+        pairs = []
+        for col, ric in enumerate(headers):
+            if fields[col] != "Timestamp":
+                continue
+            match = re.fullmatch(r"SRAc(\d+)", str(ric))
+            if (not match or col + 1 >= len(headers)
+                    or headers[col + 1] != ric or fields[col + 1] != "CLOSE"):
+                raise ValueError(f"Unexpected date/close headers at column {col + 1}")
+            number = int(match.group(1))
+            if not 29 <= number <= 44:
+                raise ValueError(f"Unexpected series in SOFR3 supplement: {ric}")
+            pairs.append(ric)
+            for row_number, row in enumerate(rows[3:], 4):
+                day, value = row[col:col + 2]
+                if day is None and value is None:
+                    continue
+                if isinstance(day, datetime):
+                    if day.time().isoformat() != "00:00:00":
+                        raise ValueError(f"Non-daily timestamp at row {row_number}, {ric}")
+                    day = day.date()
+                if not isinstance(day, date) or isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+                    raise ValueError(f"Invalid cached date/price at row {row_number}, {ric}")
+                try:
+                    price = Decimal(str(value)).quantize(PRECISION)
+                except InvalidOperation as exc:
+                    raise ValueError(f"Invalid numeric price at row {row_number}, {ric}") from exc
+                if not price.is_finite() or abs(price) >= Decimal("1e12"):
+                    raise ValueError(f"Price outside database precision at row {row_number}, {ric}")
+                key = (day, ric)
+                cells = f"{get_column_letter(col + 1)}{row_number}:{get_column_letter(col + 2)}{row_number}"
+                if key in observations:
+                    if observations[key]["excel_close"] != str(price):
+                        raise ValueError(f"Conflicting workbook duplicates: {day}, {ric}")
+                    observations[key]["source_cells"].append(cells)
+                    duplicate_count += 1
+                else:
+                    observations[key] = {
+                        "trade_date": day.isoformat(), "ctr_code": PRODUCT,
+                        "generic_ric": ric, "generic_number": number,
+                        "excel_close": str(price), "source_cells": [cells],
+                    }
+        if not observations:
+            raise ValueError("No valid observations found in SOFR3")
+        return observations, {
+            "workbook": str(path.resolve()), "sheet": "SOFR3",
+            "sha256": hashlib.sha256(content).hexdigest(),
+            "paired_column_series": pairs,
+            "identical_duplicate_observations": duplicate_count,
+        }
+    finally:
+        workbook.close()
+
+def reconcile(observations, config):
+    conn = mysql.connector.connect(**config, connection_timeout=10)
+    cursor = conn.cursor()
+    try:
+        conn.start_transaction(consistent_snapshot=True, readonly=True)
+        rics = sorted({key[1] for key in observations})
+        placeholders = ",".join(["%s"] * len(rics))
+        cursor.execute(
+            "SELECT trade_date, ctr_code, product_name, generic_ric, generic_number, close_value "
+            f"FROM daily_closes WHERE ctr_code=%s OR generic_ric IN ({placeholders})",
+            [PRODUCT, *rics],
+        )
+        records = cursor.fetchall()
+        existing = {}
+        slots = {}
+        names = set()
+        for day, code, name, ric, number, value in records:
+            if code != PRODUCT:
+                raise ValueError(f"RIC belongs to a different product: {ric}, {code}")
+            if ric in slots and slots[ric] != number:
+                raise ValueError(f"RIC has inconsistent rolling numbers: {ric}")
+            slots[ric] = number
+            names.add(name)
+            existing[(day, ric)] = value
+        if len(names) != 1:
+            raise ValueError(f"Expected one product name for {PRODUCT}, found {len(names)}")
+        name = next(iter(names))
+        database_counts = Counter(key[1] for key in existing)
+        details = []
+        per_series = {}
+        for key, observation in sorted(observations.items()):
+            if key[1] in slots and slots[key[1]] != observation["generic_number"]:
+                raise ValueError(f"Workbook/database rolling number mismatch: {key[1]}")
+            old = existing.get(key)
+            incoming = Decimal(observation["excel_close"])
+            status = ("missing_row" if key not in existing else "null_database_close" if old is None
+                      else "matching" if old == incoming else "conflict")
+            item = {**observation, "product_name": name, "status": status,
+                    "database_close": str(old) if old is not None else None,
+                    "difference_excel_minus_database": str(incoming - old) if old is not None else None}
+            details.append(item)
+            stats = per_series.setdefault(key[1], {
+                "generic_ric": key[1], "generic_number": observation["generic_number"],
+                "database_observations_before": database_counts[key[1]],
+                "first_excel_date": key[0].isoformat(), "last_excel_date": key[0].isoformat(),
+                "excel_observations": 0, "missing_row": 0, "null_database_close": 0,
+                "matching": 0, "conflict": 0,
+            })
+            stats["last_excel_date"] = key[0].isoformat()
+            stats["excel_observations"] += 1
+            stats[status] += 1
+        return details, sorted(per_series.values(), key=lambda item: item["generic_number"])
+    finally:
+        cursor.close()
+        conn.rollback()
+        conn.close()
 
 
 def row_key(row):

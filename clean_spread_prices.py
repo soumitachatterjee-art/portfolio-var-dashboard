@@ -16,7 +16,7 @@ from pathlib import Path
 from statistics import mean, median
 import warnings
 
-from evaluate_spread_fill import ProviderExpiryMap
+from contract_reference import ProviderExpiryMap
 from product_contract_caps import CONTRACT_CAPS, expected_max_slot
 
 ROOT=Path(__file__).resolve().parent
