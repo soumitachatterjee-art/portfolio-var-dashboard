@@ -3,6 +3,7 @@ __pycache__/
 *.pyo
 .env
 *.log
+*.log.previous
 .DS_Store
 .venv
 venv/
@@ -44,3 +45,23 @@ Risk-*.xlsm
 google-credentials.json
 var_config.local.json
 var_by_account.csv
+historical_db.local.json
+historical_contract_map.local.json
+provider.local.json
+refinitiv_refresh.local.json
+historical_var.local.json
+reports/fed_funds/
+reports/historical/
+reports/cross_product/
+outputs/
+cross_product_var.local.json
+*.local.json
+reports/
+
+# Maintainable provider checks and read-only verification tools.
+!check_estr_ric_access.py
+!inspect_original_dump.py
+!inspect_refinitiv_dump.py
+!verify_refinitiv_history.py
+!verify_var_writers.py
+!verify_lgbgg075_sheet.py

@@ -1,0 +1,17 @@
+{
+  "start_date": "2020-01-01",
+  "end_date": null,
+  "price_field": "TRDPRC_1",
+  "adjustments": "unadjusted",
+  "provider_config": "provider.local.json",
+  "database_config": "historical_db.local.json",
+  "extra_products": [
+    {"code": "ICE-EON3", "name": "ICE THREE MONTH ESTR INDEXED FUTURES", "prefix": "EON3c", "maximum": 20},
+    {"code": "ICE-MPCSD", "name": "ICE MPC DATED SONIA FUTURES", "prefix": "MPCSDc", "maximum": 8}
+  ],
+  "spread_minimum_pairs": 10,
+  "spread_window": 20,
+  "maximum_history_age_days": 60,
+  "minimum_validation_cases": 20,
+  "request_retries": 3
+}

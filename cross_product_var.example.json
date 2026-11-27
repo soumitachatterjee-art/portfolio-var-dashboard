@@ -1,0 +1,9 @@
+{
+  "google_sheet_id": "",
+  "account_names": ["LGBEE200", "LGBEE554", "LGBGG075", "LGBEE017", "LGBEE371"],
+  "lookback_observations": 252,
+  "minimum_observations": 60,
+  "poll_seconds": 30,
+  "publish_seconds": 60,
+  "reload_history_seconds": 3600
+}
