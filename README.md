@@ -1,11 +1,13 @@
 # Portfolio VaR Dashboard and Account Reporting
 
+Google Sheets is the current frontend. The HTML dashboard pages (`index.html` and `login.html`) have been removed. The remaining Flask/PWA files are legacy components; the dashboard setup instructions below are historical and do not describe a working frontend in this checkout.
+
 Calculate parametric Value at Risk (VaR) using live MySQL positions. Both live Google Sheets reports use verified history from `generic_contract_data.daily_closes_refinitiv`; the Flask dashboard and legacy exporters still use `FUT-01-41-VAR-CORREL.xlsx`.
 
 The project currently has three independent workflows:
 
 - **Per-account reporting to Google Sheets:** `var_live_daemon.py` monitors positions continuously; `var_per_account.py` produces a one-time CSV export and Sheets update.
-- **Aggregate portfolio dashboard:** `app.py` serves a Flask API and a vanilla JavaScript PWA with email-domain login, position details, and optional 30-second refresh.
+- **Legacy portfolio backend:** `app.py` retains the older Flask API and workbook-based calculations. Its HTML frontend has been retired.
 - **Inter-product reporting:** `cross_product_var.py` publishes Fed Funds/SOFR standalone and combined futures VaR to the separate spreadsheet. LGBGG075 additionally includes its full EURIBOR/SONIA/ESTR futures account, with a native worked calculation.
 
 The dashboard queries MySQL directly. It does not read Google Sheets or `var_by_account.csv`, and starting Flask does not start the daemon.
@@ -321,7 +323,6 @@ The obsolete workbook-based debug writers and one-off schema/Sheet1 probes were 
 | `verify_var_writers.py`, `verify_lgbgg075_sheet.py` | Read back published values and check calculations |
 | `calc_lgbgg210.py` | One-time refresh of the database-based FF report and its worked example |
 | `var_config.py`, `var_config.example.json` | Shared reporting configuration and a credential-free setup example |
-| `index.html`, `login.html` | Dashboard and email-login frontend |
 | `manifest.json`, `sw.js` | PWA metadata and static caching |
 | `positions_current.sql` | Local database dump; runtime paths query MySQL rather than loading this file |
 | `.agents/` | Earlier planning/design notes, including workflows and files absent from the current implementation |
