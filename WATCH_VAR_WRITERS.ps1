@@ -25,13 +25,23 @@ try {
     }
     $writers = @(
         @{ Script = 'var_live_daemon.py'; Arguments = @(); Log = 'var_daemon' },
-        @{ Script = 'cross_product_var.py'; Arguments = @('--publish', '--loop'); Log = 'cross_product_var' }
+        @{ Script = 'cross_product_var.py'; Arguments = @('--publish', '--loop'); Log = 'cross_product_var' },
+        @{ Script = 'account_var_db.py'; Arguments = @('--apply', '--loop'); Log = 'account_var_db';
+           RequiredFiles = @('var_results_db.local.json', 'reports/account_var/publication.json') }
     )
     Write-SupervisorLog ('Supervisor started. PID: {0}' -f $PID)
     do {
         foreach ($writer in $writers) {
             try {
                 $scriptName = $writer.Script
+                # The DB writer is enabled only after an explicit successful
+                # first publication has created its receipt on this machine.
+                if ($writer.RequiredFiles) {
+                    $missingFiles = @($writer.RequiredFiles | Where-Object {
+                        -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf)
+                    })
+                    if ($missingFiles.Count) { continue }
+                }
                 $running = Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" |
                     Where-Object { $_.CommandLine -match ('(?i)(?:[\\/\s\x22]|^)' + [regex]::Escape($scriptName) + '(?:[\s\x22]|$)') }
                 if ($running) { continue }

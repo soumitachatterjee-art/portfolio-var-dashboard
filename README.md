@@ -16,6 +16,33 @@ The selected accounts are LGBEE200, LGBEE554, LGBGG075, LGBEE017 and LGBEE371. T
 
 Accounts labels each row's coverage. Summary shows the FF/SOFR subtotal separately from LGBGG075; it is not a combined total for every product in all five accounts.
 
+## All-account database results
+
+`account_var.py` calculates full-account futures risk across the exact product mappings supported by the history catalogue. `account_var_db.py` publishes one latest-result row per eligible account to the configured MySQL table. This is independent of the five-account Sheets restriction and does not change either spreadsheet.
+
+The current destination is `stellarrisk.account_var95`. The initial publication on 7 December 2026 contained **139 eligible accounts**; **23 accounts were skipped**. Counts are recalculated each cycle. The whole account is skipped if it has options/nonfutures, an unmapped product, unavailable historical prices or current contract references, an invalid point value/FX rate, no positive reference price for a held expiry, or fewer than 60 aligned returns. Target sampling remains 252 observations. Micro and standard contracts are not substituted for one another.
+
+Copy `var_results_db.example.json` to ignored `var_results_db.local.json` and fill `host`, `port`, `user`, `password`, `database` and `table`. The database must already exist. The destination user needs CREATE for initial table creation and SELECT/INSERT/DELETE for updates; alternatively, an administrator can create the table from `reports/account_var/create_table.sql` and grant the runtime privileges. Use the exact schema, including the ownership comment.
+
+```powershell
+python account_var_db.py                # calculate only; no destination write
+python account_var_db.py --apply        # create/verify table and publish once
+python account_var_db.py --apply --loop # refresh approximately every 60 seconds
+```
+
+The table has `account_id` as its primary key, plus `account_name`, `var95_usd`, `volatility_usd`, `observations`, `sample_start`, `sample_end`, `products` (JSON), `history_runs` (JSON), `positions_asof`, `calculated_at_utc`, `calculation_run_id` and `metadata` (JSON). Monetary columns are six-decimal numeric USD amounts; VaR uses the negative-loss convention. Metadata includes product sensitivities, reference-price dates and fixed FX inputs. Only `calculated_at_utc` is asserted to be UTC; `positions_asof` preserves the source database timestamp, whose timezone is unspecified.
+
+Publication replaces the writer-owned table in one InnoDB transaction and verifies values before commit. Accounts that become incomplete or close their net positions are removed after a successful new snapshot. Failed source reads/calculations/inserts roll back or leave the previous snapshot unchanged. Unrelated existing tables are refused. An advisory lock prevents concurrent publication; an older nonempty batch cannot overwrite a newer stored batch. Results remain a latest snapshot, not an archive.
+
+```sql
+SELECT account_id, account_name, var95_usd, observations,
+       sample_end, positions_asof, calculated_at_utc
+FROM stellarrisk.account_var95
+ORDER BY account_name;
+```
+
+Read in one query or a consistent transaction. All rows in a publication share `calculation_run_id`. Source histories remain pinned to the runs below: a new calculation timestamp does not mean historical prices were refreshed. Local results, skipped-account reasons and the publication receipt are saved under `reports/account_var/`.
+
 ## Sources and data flow
 
 Current positions come from `stellarrisk.positions_current`, using `open_position`. Deleted rows, aggregator rows and options are excluded. FF/SOFR includes verified STS product aliases. Current contract-month/expiry references map held series to generic slots.
@@ -126,11 +153,11 @@ Credentials, local configurations, SQL dumps, reports, outputs, caches and logs 
 
 Both writers poll positions every 30 seconds and publish on position changes or when 60 seconds have elapsed, subject to processing time. Inter-product intervals are configurable. LGBGG075 recalculates on each publication. History reloads hourly; current provider references refresh daily.
 
-`WATCH_VAR_WRITERS.ps1` checks every 30 seconds and restarts missing writers. `INSTALL_VAR_AUTOSTART.ps1` installs its current-user Windows Startup shortcut. It starts after user login, not as a system service. A mutex prevents duplicate supervisors.
+`WATCH_VAR_WRITERS.ps1` checks every 30 seconds and restarts missing writers. It supervises both Sheets writers and, once `var_results_db.local.json` and a successful first-publication receipt exist, the all-account database writer. `INSTALL_VAR_AUTOSTART.ps1` installs its current-user Windows Startup shortcut. It starts after user login, not as a system service. A mutex prevents duplicate supervisors.
 
 `START_CROSS_PRODUCT_VAR.ps1` is a manual joint-writer launcher that checks for an existing process. `START_VAR_DAEMON.bat` is a manual FF launcher, not a supervisor. Avoid duplicate writers. Disable autostart by removing `VAR Writers.lnk` from the user's Startup folder and stopping the supervisor.
 
-Logs are `var_autostart.log`, `var_daemon.stdout.log` / `.stderr.log`, and `cross_product_var.stdout.log` / `.stderr.log`. Previous logs end in `.log.previous`. Local results are in `reports/fed_funds/`, `reports/cross_product/` and `reports/selected_accounts/`.
+Logs are `var_autostart.log`, `var_daemon.stdout.log` / `.stderr.log`, `cross_product_var.stdout.log` / `.stderr.log`, and `account_var_db.stdout.log` / `.stderr.log`. Previous logs end in `.log.previous`. Local results are in `reports/fed_funds/`, `reports/cross_product/`, `reports/selected_accounts/` and `reports/account_var/`.
 
 ## Fetching and cleaning historical prices
 
@@ -166,7 +193,7 @@ python verify_var_writers.py
 python verify_lgbgg075_sheet.py
 ```
 
-The retained suite has **44 tests** covering contract dates, provider references, units/covariance, same-expiry returns, cleaning safeguards, source preservation, coverage counts and LGBGG075 aggregation. Tests use fixtures without database or Sheets writes. Verification commands read the configured databases/sheets and save local reports.
+The retained suite has **58 tests** covering contract dates, provider references, units/covariance, same-expiry returns, cleaning safeguards, source preservation, coverage counts, account aggregation, FX conversion and database snapshot replacement/rollback. Tests use fixtures without database or Sheets writes. Verification commands read the configured databases/sheets and save local reports.
 
 These checks establish consistency with implemented rules and sources. They do not certify the vendor's generic-roll convention or constitute a VaR backtest. `verify_refinitiv_history.py` checks source/provenance safeguards but does not independently recompute every estimated price.
 
@@ -190,4 +217,4 @@ The retired fetch/cleaning/generator tools and obsolete audits/tests are no long
 - **Sheet changes overwritten:** managed ranges belong to the publisher. Keep formula tabs that feed Accounts, and set currency formatting in code.
 - **Writer stopped:** inspect supervisor/worker logs and startup configuration.
 
-Documentation updated: **27 November 2026**.
+Documentation updated: **7 December 2026**.
